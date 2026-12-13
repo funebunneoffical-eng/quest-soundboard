@@ -1,0 +1,256 @@
+package com.funebunne.questsoundboard;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
+import android.net.Uri;
+import android.database.Cursor;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.util.ArrayList;
+
+public final class MainActivity extends Activity {
+    private static final int PICK_AUDIO = 1;
+    private static final String PREFS = "soundboard";
+    private static final String CLIPS_KEY = "clips";
+
+    private final ArrayList<Clip> clips = new ArrayList<>();
+    private LinearLayout clipList;
+    private MediaPlayer player;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        loadClips();
+        buildUi();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_AUDIO || resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException exception) {
+            Toast.makeText(this, "Could not keep access to that file. Choose it again after restarting.", Toast.LENGTH_LONG).show();
+        }
+        clips.add(new Clip(displayName(uri), uri));
+        saveClips();
+        renderClips();
+    }
+
+    private void buildUi() {
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(20);
+        content.setPadding(padding, padding, padding, padding);
+        scroll.addView(content);
+
+        TextView title = new TextView(this);
+        title.setText("Quest Soundboard");
+        title.setTextSize(26);
+        content.addView(title, matchWrap());
+
+        TextView notice = new TextView(this);
+        notice.setText("Playback prototype: clips play in the headset. They are not sent to other apps as microphone input.");
+        notice.setTextSize(16);
+        notice.setPadding(0, dp(12), 0, dp(16));
+        content.addView(notice, matchWrap());
+
+        Button add = new Button(this);
+        add.setText("Add audio");
+        add.setOnClickListener(view -> chooseAudio());
+        content.addView(add, matchWrap());
+
+        Button stop = new Button(this);
+        stop.setText("Stop");
+        stop.setOnClickListener(view -> stopPlayback());
+        content.addView(stop, matchWrap());
+
+        clipList = new LinearLayout(this);
+        clipList.setOrientation(LinearLayout.VERTICAL);
+        content.addView(clipList, matchWrap());
+        setContentView(scroll);
+        renderClips();
+    }
+
+    private void chooseAudio() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("audio/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(intent, PICK_AUDIO);
+    }
+
+    private void renderClips() {
+        clipList.removeAllViews();
+        if (clips.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No sounds yet. Add an audio file to begin.");
+            empty.setPadding(0, dp(18), 0, dp(8));
+            clipList.addView(empty, matchWrap());
+            return;
+        }
+
+        for (int i = 0; i < clips.size(); i++) {
+            final int index = i;
+            Clip clip = clips.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+
+            TextView name = new TextView(this);
+            name.setText(clip.name);
+            name.setSingleLine(true);
+            row.addView(name, new LinearLayout.LayoutParams(0, dp(56), 1));
+
+            Button play = new Button(this);
+            play.setText("Play");
+            play.setOnClickListener(view -> playClip(clips.get(index)));
+            row.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
+
+            Button remove = new Button(this);
+            remove.setText("Remove");
+            remove.setOnClickListener(view -> {
+                if (index < clips.size()) {
+                    clips.remove(index);
+                    saveClips();
+                    renderClips();
+                }
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
+            clipList.addView(row, matchWrap());
+        }
+    }
+
+    private void playClip(Clip clip) {
+        stopPlayback();
+        MediaPlayer next = new MediaPlayer();
+        player = next;
+        try {
+            next.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build());
+            next.setDataSource(this, clip.uri);
+            next.setOnPreparedListener(MediaPlayer::start);
+            next.setOnCompletionListener(completed -> {
+                completed.release();
+                if (player == completed) {
+                    player = null;
+                }
+            });
+            next.setOnErrorListener((failed, what, extra) -> {
+                failed.release();
+                if (player == failed) {
+                    player = null;
+                }
+                Toast.makeText(this, "Could not play this audio file.", Toast.LENGTH_LONG).show();
+                return true;
+            });
+            next.prepareAsync();
+        } catch (IOException | IllegalStateException exception) {
+            next.release();
+            player = null;
+            Toast.makeText(this, "Could not open this audio file.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopPlayback() {
+        if (player != null) {
+            try {
+                if (player.isPlaying()) {
+                    player.stop();
+                }
+            } catch (IllegalStateException ignored) {
+                // The player may still be preparing.
+            }
+            player.release();
+            player = null;
+        }
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (column >= 0) {
+                    return cursor.getString(column);
+                }
+            }
+        }
+        String segment = uri.getLastPathSegment();
+        return segment == null ? "Audio clip" : segment;
+    }
+
+    private void loadClips() {
+        String saved = getSharedPreferences(PREFS, MODE_PRIVATE).getString(CLIPS_KEY, "[]");
+        try {
+            JSONArray array = new JSONArray(saved);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.getJSONObject(i);
+                clips.add(new Clip(item.getString("name"), Uri.parse(item.getString("uri"))));
+            }
+        } catch (JSONException exception) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(CLIPS_KEY).apply();
+        }
+    }
+
+    private void saveClips() {
+        JSONArray array = new JSONArray();
+        for (Clip clip : clips) {
+            JSONObject item = new JSONObject();
+            try {
+                item.put("name", clip.name);
+                item.put("uri", clip.uri.toString());
+                array.put(item);
+            } catch (JSONException exception) {
+                throw new IllegalStateException("Could not save an audio clip", exception);
+            }
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(CLIPS_KEY, array.toString()).apply();
+    }
+
+    private LinearLayout.LayoutParams matchWrap() {
+        return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopPlayback();
+        super.onDestroy();
+    }
+
+    private static final class Clip {
+        final String name;
+        final Uri uri;
+
+        Clip(String name, Uri uri) {
+            this.name = name;
+            this.uri = uri;
+        }
+    }
+}
