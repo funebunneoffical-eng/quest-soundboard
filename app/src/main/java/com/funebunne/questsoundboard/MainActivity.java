@@ -177,6 +177,7 @@ public final class MainActivity extends Activity {
                     .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
                     .putBoolean(PcmProvider.ACTIVE_KEY, true)
                     .apply();
+            cleanupPcmFiles(pcmFile);
             renderMicStatus();
             Toast.makeText(this, "Sending this WAV once to enabled apps' Java microphone capture.", Toast.LENGTH_LONG).show();
         } catch (IOException | SecurityException exception) {
@@ -188,11 +189,38 @@ public final class MainActivity extends Activity {
     }
 
     private void stopMic() {
+        String currentPath = activePcmPath();
         getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
                 .putBoolean(PcmProvider.ACTIVE_KEY, false)
                 .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
+                .remove(PcmProvider.FILE_KEY)
+                .remove(PcmProvider.CLIP_URI_KEY)
                 .apply();
+        if (currentPath != null) {
+            cleanupPcmFiles(null);
+        }
         renderMicStatus();
+    }
+
+    private String activePcmPath() {
+        return getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE)
+                .getString(PcmProvider.FILE_KEY, null);
+    }
+
+    private void cleanupPcmFiles(File keep) {
+        File[] files = getFilesDir().listFiles((directory, name) -> name.startsWith("mic-") && name.endsWith(".pcm"));
+        if (files == null) {
+            return;
+        }
+        boolean failed = false;
+        for (File file : files) {
+            if ((keep == null || !file.equals(keep)) && file.exists() && !file.delete()) {
+                failed = true;
+            }
+        }
+        if (failed) {
+            Toast.makeText(this, "Could not remove an old microphone clip from app storage.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private long nextGeneration() {
