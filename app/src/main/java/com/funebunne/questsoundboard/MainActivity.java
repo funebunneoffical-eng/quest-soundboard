@@ -1,6 +1,7 @@
 package com.funebunne.questsoundboard;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.MediaPlayer;
@@ -33,6 +34,11 @@ public final class MainActivity extends Activity {
     private LinearLayout clipList;
     private MediaPlayer player;
     private TextView micStatus;
+    private TextView setupStatus;
+    private Button setupButton;
+    private Button openMagiskButton;
+    private Button rebootButton;
+    private Button openManagerButton;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,10 +79,45 @@ public final class MainActivity extends Activity {
         content.addView(title, matchWrap());
 
         TextView notice = new TextView(this);
-        notice.setText("Send-to-mic currently supports PCM 16-bit WAV in enabled apps using Java AudioRecord. Native AAudio/Oboe capture is not covered yet.");
+        notice.setText("Send-to-mic supports PCM 16-bit WAV in enabled apps using Java AudioRecord and native AAudio. Oboe works only when it uses AAudio.");
         notice.setTextSize(16);
         notice.setPadding(0, dp(12), 0, dp(16));
         content.addView(notice, matchWrap());
+
+        TextView setupTitle = new TextView(this);
+        setupTitle.setText("Microphone setup");
+        setupTitle.setTextSize(20);
+        setupTitle.setPadding(0, dp(8), 0, dp(4));
+        content.addView(setupTitle, matchWrap());
+
+        setupStatus = new TextView(this);
+        setupStatus.setText("Check Magisk and install LSPosed prerequisites for app-level mic injection.");
+        setupStatus.setTextSize(15);
+        setupStatus.setPadding(0, 0, 0, dp(8));
+        content.addView(setupStatus, matchWrap());
+
+        setupButton = new Button(this);
+        setupButton.setText("Check / install LSPosed");
+        setupButton.setOnClickListener(view -> checkAndInstallSetup());
+        content.addView(setupButton, matchWrap());
+
+        openMagiskButton = new Button(this);
+        openMagiskButton.setText("Open Magisk");
+        openMagiskButton.setVisibility(ViewGroup.GONE);
+        openMagiskButton.setOnClickListener(view -> openPackage("com.topjohnwu.magisk"));
+        content.addView(openMagiskButton, matchWrap());
+
+        rebootButton = new Button(this);
+        rebootButton.setText("Reboot headset");
+        rebootButton.setVisibility(ViewGroup.GONE);
+        rebootButton.setOnClickListener(view -> confirmReboot());
+        content.addView(rebootButton, matchWrap());
+
+        openManagerButton = new Button(this);
+        openManagerButton.setText("Open LSPosed Manager");
+        openManagerButton.setVisibility(ViewGroup.GONE);
+        openManagerButton.setOnClickListener(view -> openPackage("org.lsposed.manager"));
+        content.addView(openManagerButton, matchWrap());
 
         micStatus = new TextView(this);
         micStatus.setTextSize(16);
@@ -104,6 +145,37 @@ public final class MainActivity extends Activity {
         setContentView(scroll);
         renderClips();
         renderMicStatus();
+    }
+
+    private void checkAndInstallSetup() {
+        setupButton.setEnabled(false);
+        setupStatus.setText("Checking Magisk and LSPosed...");
+        SetupInstaller.checkAndInstall(this, result -> {
+            setupButton.setEnabled(true);
+            setupStatus.setText(result.message);
+            openMagiskButton.setVisibility(result.showMagisk ? ViewGroup.VISIBLE : ViewGroup.GONE);
+            rebootButton.setVisibility(result.showReboot ? ViewGroup.VISIBLE : ViewGroup.GONE);
+            openManagerButton.setVisibility(result.showManager ? ViewGroup.VISIBLE : ViewGroup.GONE);
+        });
+    }
+
+    private void confirmReboot() {
+        new AlertDialog.Builder(this)
+                .setTitle("Reboot headset?")
+                .setMessage("Save your work first. The headset will restart to finish Magisk and LSPosed setup.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Reboot", (dialog, which) -> SetupInstaller.reboot(
+                        this, message -> Toast.makeText(this, message, Toast.LENGTH_LONG).show()))
+                .show();
+    }
+
+    private void openPackage(String packageName) {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(packageName);
+        if (launch == null) {
+            Toast.makeText(this, "That manager app is not installed yet.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        startActivity(launch);
     }
 
     private void chooseAudio() {

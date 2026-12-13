@@ -22,17 +22,20 @@ The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside the artifact ar
 
 ## Install on the headset (no computer)
 
-1. In Magisk, enable **Zygisk** and reboot.
-2. Download a compatible **LSPosed Zygisk** release ZIP in the Quest browser. In Magisk, install the ZIP from local storage and reboot.
-3. Download and extract the GitHub Actions artifact in the headset. Install the APK from an on-device root shell:
+1. Download and install the APK from the GitHub Actions artifact.
+2. Open Quest Soundboard and tap **Check / install LSPosed**. Approve its Magisk root request. It checks Zygisk and installs the pinned, checksum-verified LSPosed Zygisk module when needed.
+3. If prompted, open Magisk, enable **Zygisk** in Settings, and reboot. Return to Quest Soundboard and check again to install LSPosed.
+4. Reboot when the app says the LSPosed module is staged, then tap **Check / install LSPosed** again.
+5. Open LSPosed Manager, enable **Quest Soundboard**, and select the VR/chat apps you want it to affect. Force-stop and reopen each target app after changing its scope.
+6. In Quest Soundboard, import a PCM 16-bit WAV and tap **Send to mic**. Tap **Stop mic sound** to return to the real microphone.
+
+If you prefer to install the APK manually, use an on-device root shell:
 
    ```sh
    su -c 'pm install -r /sdcard/Download/app-debug.apk'
    ```
 
-   Adjust the path if the extracted APK is elsewhere. If you do not have an on-device root shell or file extractor, the APK cannot install itself.
-4. Open LSPosed Manager, enable **Quest Soundboard**, and select the VR/chat apps you want it to affect. Avoid enabling it in Android system apps. Force-stop and reopen each target app after changing its scope.
-5. In Quest Soundboard, import a PCM 16-bit WAV and tap **Send to mic**. Tap **Stop mic sound** to return to the real microphone.
+The installer requires Magisk, an enabled Zygisk setting, and internet access. It does not silently toggle Magisk settings or reboot the headset. You still need to enable Quest Soundboard and choose target apps in LSPosed Manager.
 
 The target app must itself have microphone permission. The soundboard provider only exposes the currently selected clip to apps that request microphone permission.
 
