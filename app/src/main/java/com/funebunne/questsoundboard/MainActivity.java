@@ -21,6 +21,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.io.File;
 import java.util.ArrayList;
 
 public final class MainActivity extends Activity {
@@ -31,6 +32,7 @@ public final class MainActivity extends Activity {
     private final ArrayList<Clip> clips = new ArrayList<>();
     private LinearLayout clipList;
     private MediaPlayer player;
+    private TextView micStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -71,15 +73,25 @@ public final class MainActivity extends Activity {
         content.addView(title, matchWrap());
 
         TextView notice = new TextView(this);
-        notice.setText("Playback prototype: clips play in the headset. They are not sent to other apps as microphone input.");
+        notice.setText("Send-to-mic currently supports PCM 16-bit WAV in enabled apps using Java AudioRecord. Native AAudio/Oboe capture is not covered yet.");
         notice.setTextSize(16);
         notice.setPadding(0, dp(12), 0, dp(16));
         content.addView(notice, matchWrap());
+
+        micStatus = new TextView(this);
+        micStatus.setTextSize(16);
+        micStatus.setPadding(0, 0, 0, dp(12));
+        content.addView(micStatus, matchWrap());
 
         Button add = new Button(this);
         add.setText("Add audio");
         add.setOnClickListener(view -> chooseAudio());
         content.addView(add, matchWrap());
+
+        Button stopMic = new Button(this);
+        stopMic.setText("Stop mic sound");
+        stopMic.setOnClickListener(view -> stopMic());
+        content.addView(stopMic, matchWrap());
 
         Button stop = new Button(this);
         stop.setText("Stop");
@@ -91,6 +103,7 @@ public final class MainActivity extends Activity {
         content.addView(clipList, matchWrap());
         setContentView(scroll);
         renderClips();
+        renderMicStatus();
     }
 
     private void chooseAudio() {
@@ -128,10 +141,19 @@ public final class MainActivity extends Activity {
             play.setOnClickListener(view -> playClip(clips.get(index)));
             row.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
 
+            Button send = new Button(this);
+            send.setText("Send to mic");
+            send.setOnClickListener(view -> sendToMic(clips.get(index)));
+            row.addView(send, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
+
             Button remove = new Button(this);
             remove.setText("Remove");
             remove.setOnClickListener(view -> {
                 if (index < clips.size()) {
+                    if (getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE)
+                            .getString(PcmProvider.CLIP_URI_KEY, "").equals(clips.get(index).uri.toString())) {
+                        stopMic();
+                    }
                     clips.remove(index);
                     saveClips();
                     renderClips();
@@ -140,6 +162,51 @@ public final class MainActivity extends Activity {
             row.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(56)));
             clipList.addView(row, matchWrap());
         }
+    }
+
+    private void sendToMic(Clip clip) {
+        stopPlayback();
+        File pcmFile = new File(getFilesDir(), "mic-" + System.currentTimeMillis() + ".pcm");
+        try {
+            WavPcm.Metadata metadata = WavPcm.extract(getContentResolver(), clip.uri, pcmFile);
+            getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
+                    .putString(PcmProvider.FILE_KEY, pcmFile.getAbsolutePath())
+                    .putString(PcmProvider.CLIP_URI_KEY, clip.uri.toString())
+                    .putInt(PcmProvider.RATE_KEY, metadata.sampleRate)
+                    .putInt(PcmProvider.CHANNELS_KEY, metadata.channels)
+                    .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
+                    .putBoolean(PcmProvider.ACTIVE_KEY, true)
+                    .apply();
+            renderMicStatus();
+            Toast.makeText(this, "Sending this WAV once to enabled apps' Java microphone capture.", Toast.LENGTH_LONG).show();
+        } catch (IOException | SecurityException exception) {
+            if (!pcmFile.delete()) {
+                pcmFile.deleteOnExit();
+            }
+            Toast.makeText(this, exception.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stopMic() {
+        getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
+                .putBoolean(PcmProvider.ACTIVE_KEY, false)
+                .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
+                .apply();
+        renderMicStatus();
+    }
+
+    private long nextGeneration() {
+        return getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE)
+                .getLong(PcmProvider.GENERATION_KEY, 0) + 1;
+    }
+
+    private void renderMicStatus() {
+        if (micStatus == null) {
+            return;
+        }
+        boolean active = getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE)
+                .getBoolean(PcmProvider.ACTIVE_KEY, false);
+        micStatus.setText(active ? "Mic sound: active" : "Mic sound: off");
     }
 
     private void playClip(Clip clip) {

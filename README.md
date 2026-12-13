@@ -1,37 +1,45 @@
 # Quest Soundboard
 
-A soundboard companion app for rooted Meta Quest headsets.
+An Android soundboard and LSPosed module for rooted Meta Quest headsets.
 
-## Status
+## Status and limits
 
-The first build is a playback prototype: import audio clips and play them through the headset. It does **not** replace the microphone input yet. System-wide mic replacement on Quest requires a firmware-specific audio hook; this repository does not include an unverified root module or claim that playback is transmitted to other apps.
+The app can play imported audio locally. The experimental LSPosed hook can replace reads from Java `AudioRecord` with a selected PCM 16-bit WAV clip in enabled apps. It requires Magisk with Zygisk and LSPosed installed and enabled.
 
-The target reported for development is Quest 3S. The firmware identifiers supplied so far are `210.0.0.136.904.1117463653` and `210.0.0.373.539.1117665616`; their relationship to the installed headset/build still needs confirmation before implementing a root audio bridge.
+This is not a universal microphone driver: apps using native AAudio/Oboe or other capture paths may continue to receive the real microphone. Test one app at a time; the project has not yet been tested on a Quest 3S. Mic injection currently accepts mono/stereo PCM 16-bit WAV files up to 8 MB. Other formats remain playable locally.
+
+The target reported is Quest 3S. Firmware identifiers supplied so far are `210.0.0.136.904.1117463653` and `210.0.0.373.539.1117665616`; their relationship to the installed build still needs confirmation.
 
 ## Build in GitHub
 
-A GitHub Actions workflow builds a debug APK on pushes to `main` and on manual runs:
+GitHub Actions builds a debug APK on pushes to `main` and on manual runs:
 
 1. Open this repository's **Actions** tab.
-2. Select **Build Quest Soundboard APK** and run it if you want to build manually.
-3. Open the completed run and download the `quest-soundboard-debug` artifact.
+2. Select **Build Quest Soundboard APK** and run it manually if needed.
+3. Open a completed run and download the `quest-soundboard-debug` artifact.
 
-The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside the artifact archive.
+The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside the artifact archive. The APK is also the LSPosed module.
 
 ## Install on the headset (no computer)
 
-You can download the workflow artifact from GitHub using the Quest browser. To install the APK, the headset needs an on-device root shell/terminal app that can run package-manager commands. Extract the artifact with an on-device file manager, then run this in the root shell (adjust the path if your Downloads folder differs):
+1. In Magisk, enable **Zygisk** and reboot.
+2. Download a compatible **LSPosed Zygisk** release ZIP in the Quest browser. In Magisk, install the ZIP from local storage and reboot.
+3. Download and extract the GitHub Actions artifact in the headset. Install the APK from an on-device root shell:
 
-```sh
-su -c 'pm install -r /sdcard/Download/app-debug.apk'
-```
+   ```sh
+   su -c 'pm install -r /sdcard/Download/app-debug.apk'
+   ```
 
-Accept the root prompt. If you do not already have a root shell app or an on-device way to extract the artifact, this APK-only flow cannot install itself; the exact steps depend on the root manager and file tools installed on the headset. Do not flash a Magisk/KernelSU module from this project yet: no mic-routing module is provided.
+   Adjust the path if the extracted APK is elsewhere. If you do not have an on-device root shell or file extractor, the APK cannot install itself.
+4. Open LSPosed Manager, enable **Quest Soundboard**, and select the VR/chat apps you want it to affect. Avoid enabling it in Android system apps. Force-stop and reopen each target app after changing its scope.
+5. In Quest Soundboard, import a PCM 16-bit WAV and tap **Send to mic**. Tap **Stop mic sound** to return to the real microphone.
+
+The target app must itself have microphone permission. The soundboard provider only exposes the currently selected clip to apps that request microphone permission.
 
 ## Use
 
-Open Quest Soundboard, choose **Add audio**, select a supported audio file, then tap **Play**. Use **Stop** to cut off the current clip. Imported document access is persisted by Android so the list remains available after restarting the app.
+**Play** outputs a clip through the headset. **Send to mic** supplies a supported WAV clip to enabled apps' Java `AudioRecord` capture path; it does not play that clip through the headset speakers. When the clip ends, the target app's original microphone data resumes. Use **Stop mic sound** to stop early.
 
 ## Development
 
-The Android app is a standard Gradle project and is built in CI with Java 17 and Android SDK 35. The current prototype targets Android API 32 for broad Quest compatibility.
+The project is a Gradle Android app built in CI with Java 17 and Android SDK 35. The current prototype targets Android API 32. The LSPosed API is compile-only and is not packaged into the APK.

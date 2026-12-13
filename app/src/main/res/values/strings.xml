@@ -1,0 +1,3 @@
+<resources>
+    <string name="xposed_description">Routes selected soundboard clips into Java AudioRecord capture in enabled apps.</string>
+</resources>
