@@ -239,54 +239,57 @@ public final class MicInputModule implements IXposedHookLoadPackage {
                 return null;
             }
 
-            ParcelFileDescriptor descriptor = app.getContentResolver().openFileDescriptor(PcmProvider.PCM_URI, "r");
-            if (descriptor == null) {
-                return null;
-            }
-            try (ParcelFileDescriptor.AutoCloseInputStream input =
-                         new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
-                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[16 * 1024];
-                int count;
-                while ((count = input.read(buffer)) != -1) {
-                    if (output.size() + count > MAX_PCM_BYTES) {
+            try {
+                ParcelFileDescriptor descriptor = app.getContentResolver()
+                        .openFileDescriptor(PcmProvider.PCM_URI, "r");
+                if (descriptor == null) {
+                    return null;
+                }
+                try (ParcelFileDescriptor.AutoCloseInputStream input =
+                             new ParcelFileDescriptor.AutoCloseInputStream(descriptor);
+                     ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[16 * 1024];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) {
+                        if (output.size() + count > MAX_PCM_BYTES) {
+                            return null;
+                        }
+                        output.write(buffer, 0, count);
+                    }
+                    byte[] pcm = output.toByteArray();
+                    int bytesPerFrame = sourceChannels * 2;
+                    int inputFrames = pcm.length / bytesPerFrame;
+                    if (inputFrames == 0) {
                         return null;
                     }
-                    output.write(buffer, 0, count);
-                }
-                byte[] pcm = output.toByteArray();
-                int bytesPerFrame = sourceChannels * 2;
-                int inputFrames = pcm.length / bytesPerFrame;
-                if (inputFrames == 0) {
-                    return null;
-                }
 
-                float[] mono = new float[inputFrames];
-                for (int frame = 0; frame < inputFrames; frame++) {
-                    int offset = frame * bytesPerFrame;
-                    int left = (short) ((pcm[offset] & 0xff) | (pcm[offset + 1] << 8));
-                    if (sourceChannels == 1) {
-                        mono[frame] = left / 32768.0f;
-                    } else {
-                        int right = (short) ((pcm[offset + 2] & 0xff) | (pcm[offset + 3] << 8));
-                        mono[frame] = (left + right) / 65536.0f;
+                    float[] mono = new float[inputFrames];
+                    for (int frame = 0; frame < inputFrames; frame++) {
+                        int offset = frame * bytesPerFrame;
+                        int left = (short) ((pcm[offset] & 0xff) | (pcm[offset + 1] << 8));
+                        if (sourceChannels == 1) {
+                            mono[frame] = left / 32768.0f;
+                        } else {
+                            int right = (short) ((pcm[offset + 2] & 0xff) | (pcm[offset + 3] << 8));
+                            mono[frame] = (left + right) / 65536.0f;
+                        }
                     }
-                }
 
-                int outputFrames = Math.max(1, (int) ((long) inputFrames * targetRate / sourceRate));
-                if (outputFrames > MAX_OUTPUT_FRAMES) {
-                    XposedBridge.log("Quest Soundboard: selected clip is too long for the target capture rate.");
-                    return null;
+                    int outputFrames = Math.max(1, (int) ((long) inputFrames * targetRate / sourceRate));
+                    if (outputFrames > MAX_OUTPUT_FRAMES) {
+                        XposedBridge.log("Quest Soundboard: selected clip is too long for the target capture rate.");
+                        return null;
+                    }
+                    float[] resampled = new float[outputFrames];
+                    for (int i = 0; i < outputFrames; i++) {
+                        double position = (double) i * sourceRate / targetRate;
+                        int first = Math.min((int) position, inputFrames - 1);
+                        int second = Math.min(first + 1, inputFrames - 1);
+                        float fraction = (float) (position - first);
+                        resampled[i] = mono[first] + (mono[second] - mono[first]) * fraction;
+                    }
+                    return resampled;
                 }
-                float[] resampled = new float[outputFrames];
-                for (int i = 0; i < outputFrames; i++) {
-                    double position = (double) i * sourceRate / targetRate;
-                    int first = Math.min((int) position, inputFrames - 1);
-                    int second = Math.min(first + 1, inputFrames - 1);
-                    float fraction = (float) (position - first);
-                    resampled[i] = mono[first] + (mono[second] - mono[first]) * fraction;
-                }
-                return resampled;
             } catch (IOException | RuntimeException exception) {
                 XposedBridge.log("Quest Soundboard: could not read selected clip: " + exception);
                 return null;
