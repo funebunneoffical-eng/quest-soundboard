@@ -169,14 +169,25 @@ public final class MainActivity extends Activity {
         File pcmFile = new File(getFilesDir(), "mic-" + System.currentTimeMillis() + ".pcm");
         try {
             WavPcm.Metadata metadata = WavPcm.extract(getContentResolver(), clip.uri, pcmFile);
-            getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
+            boolean saved = getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
                     .putString(PcmProvider.FILE_KEY, pcmFile.getAbsolutePath())
                     .putString(PcmProvider.CLIP_URI_KEY, clip.uri.toString())
                     .putInt(PcmProvider.RATE_KEY, metadata.sampleRate)
                     .putInt(PcmProvider.CHANNELS_KEY, metadata.channels)
                     .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
                     .putBoolean(PcmProvider.ACTIVE_KEY, true)
-                    .apply();
+                    .commit();
+            if (!saved) {
+                pcmFile.delete();
+                getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
+                        .putBoolean(PcmProvider.ACTIVE_KEY, false)
+                        .remove(PcmProvider.FILE_KEY)
+                        .remove(PcmProvider.CLIP_URI_KEY)
+                        .commit();
+                renderMicStatus();
+                Toast.makeText(this, "Could not save mic playback state.", Toast.LENGTH_LONG).show();
+                return;
+            }
             cleanupPcmFiles(pcmFile);
             renderMicStatus();
             Toast.makeText(this, "Sending this WAV once to enabled apps' Java microphone capture.", Toast.LENGTH_LONG).show();
@@ -184,22 +195,26 @@ public final class MainActivity extends Activity {
             if (!pcmFile.delete()) {
                 pcmFile.deleteOnExit();
             }
-            Toast.makeText(this, exception.getMessage(), Toast.LENGTH_LONG).show();
+            String message = exception.getMessage();
+            Toast.makeText(this, message == null ? "Could not send this audio to the microphone." : message, Toast.LENGTH_LONG).show();
         }
     }
 
     private void stopMic() {
         String currentPath = activePcmPath();
-        getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
+        boolean saved = getSharedPreferences(PcmProvider.PREFS, MODE_PRIVATE).edit()
                 .putBoolean(PcmProvider.ACTIVE_KEY, false)
                 .putLong(PcmProvider.GENERATION_KEY, nextGeneration())
                 .remove(PcmProvider.FILE_KEY)
                 .remove(PcmProvider.CLIP_URI_KEY)
-                .apply();
-        if (currentPath != null) {
+                .commit();
+        if (saved && currentPath != null) {
             cleanupPcmFiles(null);
         }
         renderMicStatus();
+        if (!saved) {
+            Toast.makeText(this, "Could not save the stop state; the mic feed may persist.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private String activePcmPath() {
