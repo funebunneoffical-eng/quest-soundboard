@@ -1,6 +1,8 @@
 package com.funebunne.questsoundboard;
 
 import android.app.AndroidAppHelper;
+import android.app.Application;
+import android.content.Context;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.os.Bundle;
@@ -40,6 +42,20 @@ public final class MicInputModule implements IXposedHookLoadPackage {
         hookRead("read", new Class<?>[]{short[].class, int.class, int.class, int.class}, ReadKind.SHORTS);
         hookRead("read", new Class<?>[]{ByteBuffer.class, int.class}, ReadKind.BYTE_BUFFER);
         hookRelease();
+        hookApplicationAttach();
+    }
+
+    private void hookApplicationAttach() {
+        try {
+            XposedHelpers.findAndHookMethod(Application.class, "attach", Context.class, new XC_MethodHook() {
+                @Override
+                protected void afterHookedMethod(MethodHookParam param) {
+                    NativeMicBridge.start((Context) param.args[0]);
+                }
+            });
+        } catch (NoSuchMethodError | XposedHelpers.ClassNotFoundError exception) {
+            XposedBridge.log("Quest Soundboard: Application.attach unavailable; native capture hooks are disabled.");
+        }
     }
 
     private void hookRead(String name, Class<?>[] signature, ReadKind kind) {
