@@ -4,7 +4,7 @@ An Android soundboard and LSPosed module for rooted Meta Quest headsets. It can 
 
 ## Download
 
-Download the APK asset from the [latest GitHub release](https://github.com/funebunneoffical-eng/quest-soundboard/releases/latest). The APK is an arm64 debug build; it is not a Quest Store app.
+Download the latest successful APK from the [Build Quest Soundboard APK workflow](https://github.com/funebunneoffical-eng/quest-soundboard/actions/workflows/build.yml): open a successful run, download the `quest-soundboard-debug` artifact, and extract `app-debug.apk`. The APK is an arm64 debug build; it is not a Quest Store app.
 
 ## Requirements
 
@@ -15,7 +15,7 @@ Download the APK asset from the [latest GitHub release](https://github.com/funeb
 
 ## Install and configure
 
-1. Download the APK from the latest release to the headset. Open it from Downloads and approve Android's app-install prompts. If your file manager cannot install it, use a root shell:
+1. Download the APK artifact to the headset. Open it from Downloads and approve Android's app-install prompts. If your file manager cannot install it, use a root shell:
 
    ```sh
    su -c 'pm install -r /sdcard/Download/Quest-Soundboard.apk'
