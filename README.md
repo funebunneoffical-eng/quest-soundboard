@@ -1,48 +1,58 @@
 # Quest Soundboard
 
-An Android soundboard and LSPosed module for rooted Meta Quest headsets.
+An Android soundboard and LSPosed module for rooted Meta Quest headsets. It can play audio through the headset and, in selected apps, replace Java `AudioRecord` or native AAudio microphone capture with a soundboard clip.
 
-## Status and limits
+## Download
 
-The app can play imported audio locally. The experimental LSPosed hooks can replace reads from Java `AudioRecord` and native AAudio capture with a selected PCM 16-bit WAV clip in enabled apps. Native support covers blocking AAudio reads and AAudio data callbacks, including Oboe when it uses its AAudio backend. It requires Magisk with Zygisk and LSPosed installed and enabled.
+Download the APK asset from the [latest GitHub release](https://github.com/funebunneoffical-eng/quest-soundboard/releases/latest). The APK is an arm64 debug build; it is not a Quest Store app.
 
-This is not a universal microphone driver. Apps using OpenSL ES, private/vendor capture APIs, or other unhooked paths may continue to receive the real microphone. Oboe is covered only when it selects AAudio. Test one app at a time; native support has not yet been tested on a Quest 3S, so app compatibility is not guaranteed. Mic injection currently accepts mono/stereo PCM 16-bit WAV files up to 8 MB. Other formats remain playable locally.
+## Requirements
 
-The target reported is Quest 3S. Firmware identifiers supplied so far are `210.0.0.136.904.1117463653` and `210.0.0.373.539.1117665616`; their relationship to the installed build still needs confirmation.
+- A rooted Quest headset with **Magisk** installed and working.
+- Zygisk enabled in Magisk. The app can check the setting but does not change it automatically.
+- Internet access for the first LSPosed installation.
+- Target apps must have microphone permission.
 
-## Build in GitHub
+## Install and configure
 
-GitHub Actions builds a debug APK on pushes to `main` and on manual runs:
-
-1. Open this repository's **Actions** tab.
-2. Select **Build Quest Soundboard APK** and run it manually if needed.
-3. Open a completed run and download the `quest-soundboard-debug` artifact.
-
-The APK is at `app/build/outputs/apk/debug/app-debug.apk` inside the artifact archive. The APK is also the LSPosed module.
-
-## Install on the headset (no computer)
-
-1. Download and install the APK from the GitHub Actions artifact.
-2. Open Quest Soundboard and tap **Check / install LSPosed**. Approve its Magisk root request. It checks Zygisk and installs the pinned, checksum-verified LSPosed Zygisk module when needed.
-3. If prompted, open Magisk, enable **Zygisk** in Settings, and reboot. Return to Quest Soundboard and check again to install LSPosed.
-4. Reboot when the app says the LSPosed module is staged, then tap **Check / install LSPosed** again.
-5. Open LSPosed Manager, enable **Quest Soundboard**, and select the VR/chat apps you want it to affect. Force-stop and reopen each target app after changing its scope.
-6. In Quest Soundboard, import a PCM 16-bit WAV and tap **Send to mic**. Tap **Stop mic sound** to return to the real microphone.
-
-If you prefer to install the APK manually, use an on-device root shell:
+1. Download the APK from the latest release to the headset. Open it from Downloads and approve Android's app-install prompts. If your file manager cannot install it, use a root shell:
 
    ```sh
-   su -c 'pm install -r /sdcard/Download/app-debug.apk'
+   su -c 'pm install -r /sdcard/Download/Quest-Soundboard.apk'
    ```
 
-The installer requires Magisk, an enabled Zygisk setting, and internet access. It does not silently toggle Magisk settings or reboot the headset. You still need to enable Quest Soundboard and choose target apps in LSPosed Manager.
+2. Open **Quest Soundboard**, tap **Check / install LSPosed**, and approve its Magisk root request. It checks Magisk and Zygisk. If Zygisk is disabled, open Magisk, enable **Zygisk** in Settings, reboot, then run the check again.
+3. When Zygisk is enabled, the app downloads the official LSPosed Zygisk module (v1.9.2), verifies its pinned SHA-256 checksum, and asks Magisk to stage the module. Tap **Reboot headset** when prompted.
+4. After reboot, return to Quest Soundboard and tap **Check / install LSPosed** again. Tap **Open LSPosed Manager**, enable **Quest Soundboard**, then select the VR/chat apps where you want sound injection.
+5. Ensure those target apps have microphone permission. Force-stop and reopen them after changing LSPosed scope.
+6. Import a supported file with **Add audio**. Use **Play** for local playback or **Send to mic** to inject a supported WAV clip into scoped apps.
 
-The target app must itself have microphone permission. The soundboard provider only exposes the currently selected clip to apps that request microphone permission.
+The app does not silently change Magisk settings or reboot the headset. You approve root access, enable Zygisk, and confirm reboot yourself. If you already have LSPosed installed, the setup check detects it and skips reinstalling.
 
-## Use
+## Audio files
 
-**Play** outputs a clip through the headset. **Send to mic** supplies a supported WAV clip to enabled apps' Java `AudioRecord` or native AAudio capture path; it does not play that clip through the headset speakers. When the clip ends, the target app's original microphone data resumes. Use **Stop mic sound** to stop early.
+The **Add audio** picker accepts files reported by Android as audio. **Play** uses Android's media decoder, so locally playable formats depend on the codecs available on the headset; common formats such as MP3, AAC/M4A, Ogg, and WAV generally work.
 
-## Development
+**Send to mic has stricter requirements.** It accepts only uncompressed RIFF/WAVE containing **little-endian PCM, 16-bit, mono or stereo**, with a sample rate from **8,000 to 192,000 Hz** and no more than **8 MB of PCM audio data**. The WAV container may include normal metadata chunks. Compressed WAV, MP3, AAC/M4A, Ogg, FLAC, 8-bit, 24-bit, 32-bit, and floating-point WAV files can be used for local playback when Android supports them, but cannot be sent to the mic directly. Convert them to the supported PCM WAV format first.
 
-The project is a Gradle Android app built in CI with Java 17, Android SDK 35, and NDK 26.1. The native library currently targets arm64-v8a. The current prototype targets Android API 32. The LSPosed API is compile-only and is not packaged into the APK; ShadowHook provides native symbol hooks.
+The clip is sent once. After its samples run out, the target app receives its real microphone input again. **Stop mic sound** stops the feed early. The soundboard clip is not played through the headset speakers while being injected.
+
+## Compatibility and privacy
+
+This is experimental, not a universal virtual microphone. Java `AudioRecord` and native AAudio blocking reads/data callbacks are hooked. Oboe is covered only when it selects AAudio. Apps using OpenSL ES, private/vendor capture APIs, or another unhooked path may continue to receive the real microphone. Test each app; compatibility has not yet been verified on a physical Quest headset.
+
+LSPosed scope must include each target app, and that app must hold microphone permission. While a clip is active, the exported PCM provider allows callers with microphone permission to read that active clip.
+
+## Troubleshooting
+
+- **Root denied:** approve the Quest Soundboard request in Magisk and run setup again.
+- **Zygisk disabled:** enable it in Magisk Settings, reboot, then run setup again.
+- **LSPosed Manager is missing after installation:** reboot, return to Quest Soundboard, and run setup again to reveal the Manager button.
+- **The app still hears the real mic:** check microphone permission, LSPosed activation and app scope; force-stop and reopen the target app. The target may use an unsupported audio backend.
+- **A file plays but cannot be sent to mic:** convert it to the PCM WAV specification above.
+
+## Building from source
+
+GitHub Actions builds a debug APK on pushes to `main` and on manual workflow runs. The `quest-soundboard-debug` artifact contains `app-debug.apk`.
+
+The project uses Java 17, Android SDK 35, NDK 26.1, and arm64-v8a native code. The LSPosed API is compile-only; ShadowHook provides native hooks.
